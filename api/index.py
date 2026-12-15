@@ -1,7 +1,8 @@
 import os
+import json
 from google import genai
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 app = FastAPI()
@@ -19,14 +20,12 @@ header { padding: 1rem; background: #1e293b; display: flex; justify-content: spa
 header h1 { font-size: 1.1rem; }
 .controls { display: flex; gap: .5rem; align-items: center; }
 select, .clear-btn { background: #334155; color: #e2e8f0; border: none; padding: .5rem .75rem; border-radius: 6px; cursor: pointer; font-size: .9rem; }
-.clear-btn:hover { background: #475569; }
 #chat { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
 .msg { max-width: 85%; padding: .75rem 1rem; border-radius: 12px; white-space: pre-wrap; line-height: 1.5; font-size: .95rem; }
 .user { align-self: flex-end; background: #2563eb; }
 .bot { align-self: flex-start; background: #1e293b; border: 1px solid #334155; }
 form { display: flex; gap: .5rem; padding: 1rem; background: #1e293b; }
 input { flex: 1; padding: .75rem; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; outline: none; }
-input:focus { border-color: #2563eb; }
 button[type=submit] { padding: .75rem 1.5rem; border-radius: 8px; border: none; background: #2563eb; color: #fff; cursor: pointer; font-weight: 600; }
 button[type=submit]:disabled { opacity: .5; cursor: not-allowed; }
 .typing { color: #94a3b8; font-style: italic; }
@@ -84,7 +83,11 @@ form.addEventListener('submit', async (e) => {
   input.value = '';
   send.disabled = true;
 
-  const loading = addMsg('Myślę...', 'bot typing');
+  const botDiv = addMsg('', 'bot');
+  botDiv.classList.add('typing');
+  botDiv.textContent = 'Myślę...';
+
+  let full = '';
 
   try {
     const res = await fetch('/chat', {
@@ -93,28 +96,33 @@ form.addEventListener('submit', async (e) => {
       body: JSON.stringify({ message: msg, lang: lang.value, history })
     });
 
-    const raw = await res.text();
-    let data;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      throw new Error('Serwer zwrócił błąd (' + res.status + ')');
+    if (!res.ok) {
+      const raw = await res.text();
+      throw new Error(raw || ('HTTP ' + res.status));
     }
 
-    loading.remove();
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let firstChunk = true;
 
-    if (!res.ok || data.error) {
-      addMsg('Błąd: ' + (data.error || 'nieznany'), 'bot');
-      return;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = decoder.decode(value, { stream: true });
+      if (firstChunk) { botDiv.classList.remove('typing'); botDiv.textContent = ''; firstChunk = false; }
+      full += chunk;
+      botDiv.textContent = full;
+      chat.scrollTop = chat.scrollHeight;
     }
 
-    addMsg(data.reply, 'bot');
+    if (firstChunk) { botDiv.classList.remove('typing'); botDiv.textContent = '(pusta odpowiedź)'; }
+
     history.push({ role: 'user', text: msg });
-    history.push({ role: 'bot', text: data.reply });
-    if (history.length > 20) history = history.slice(-20);
+    history.push({ role: 'bot', text: full });
+    if (history.length > 8) history = history.slice(-8);
   } catch (err) {
-    loading.remove();
-    addMsg('Błąd: ' + err.message, 'bot');
+    botDiv.classList.remove('typing');
+    botDiv.textContent = 'Błąd: ' + err.message;
   } finally {
     send.disabled = false;
     input.focus();
@@ -144,31 +152,36 @@ async def chat(request: Request):
         history = data.get("history") or []
 
         if not user_msg:
-            return {"reply": "Napisz coś :)"}
+            return JSONResponse({"error": "Napisz coś :)"}, status_code=400)
 
         if not os.getenv("GEMINI_API_KEY"):
-            return JSONResponse({"error": "Brak zmiennej GEMINI_API_KEY w Vercel"}, status_code=500)
+            return JSONResponse({"error": "Brak GEMINI_API_KEY"}, status_code=500)
 
         lang_instruction = LANGS.get(lang_code, LANGS["pl"])
 
         context = ""
-        for item in history[-10:]:
+        for item in history[-4:]:
             who = "Użytkownik" if item.get("role") == "user" else "Asystent"
             context += f"{who}: {item.get('text', '')}\n"
 
         prompt = (
-            f"Jesteś doświadczonym asystentem programisty. {lang_instruction} "
-            f"Odpowiadaj konkretnie, dawaj przykłady kodu w blokach ``` jeśli to potrzebne.\n\n"
-            f"Historia rozmowy:\n{context}\n"
-            f"Użytkownik: {user_msg}"
+            f"Jesteś asystentem programisty. {lang_instruction} "
+            f"Odpowiadaj krótko i konkretnie.\n\n"
+            f"{context}Użytkownik: {user_msg}"
         )
 
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=prompt,
-        )
+        def stream():
+            try:
+                for chunk in client.models.generate_content_stream(
+                    model="gemini-3.8-flash",
+                    contents=prompt,
+                ):
+                    if chunk.text:
+                        yield chunk.text
+            except Exception as e:
+                yield f"\n[Błąd: {e}]"
 
-        return {"reply": response.text}
+        return StreamingResponse(stream(), media_type="text/plain; charset=utf-8")
 
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
