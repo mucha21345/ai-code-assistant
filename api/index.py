@@ -24,7 +24,6 @@ select, .clear-btn { background: #334155; color: #e2e8f0; border: none; padding:
 .msg { max-width: 85%; padding: .75rem 1rem; border-radius: 12px; white-space: pre-wrap; line-height: 1.5; font-size: .95rem; }
 .user { align-self: flex-end; background: #2563eb; }
 .bot { align-self: flex-start; background: #1e293b; border: 1px solid #334155; }
-.bot code { background: #0f172a; padding: .1rem .3rem; border-radius: 4px; font-family: monospace; }
 form { display: flex; gap: .5rem; padding: 1rem; background: #1e293b; }
 input { flex: 1; padding: .75rem; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; outline: none; }
 input:focus { border-color: #2563eb; }
@@ -165,7 +164,7 @@ async def chat(request: Request):
         )
 
         response = client.models.generate_content(
-            model="gemini-2.0-flash",
+            model="gemini-3.8-flash",
             contents=prompt,
         )
 
