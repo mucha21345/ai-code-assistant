@@ -1,54 +1,125 @@
 import os
-import google.generativeai as genai
+from google import genai
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
-genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-model = genai.GenerativeModel("gemini-2.0-flash")
-
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 app = FastAPI()
 
 HTML = """<!DOCTYPE html>
 <html lang="pl">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Code Assistant</title>
 <style>
-body{font-family:system-ui;background:#0f172a;color:#e2e8f0;height:100vh;display:flex;flex-direction:column;margin:0}
-header{padding:1rem;background:#1e293b;display:flex;justify-content:space-between;align-items:center}
-#chat{flex:1;overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:.75rem}
-.msg{max-width:80%;padding:.75rem 1rem;border-radius:12px;white-space:pre-wrap}
-.user{align-self:flex-end;background:#2563eb}
-.bot{align-self:flex-start;background:#1e293b;border:1px solid #334155}
-form{display:flex;gap:.5rem;padding:1rem;background:#1e293b}
-input{flex:1;padding:.75rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0}
-button{padding:.75rem 1.5rem;border-radius:8px;border:none;background:#2563eb;color:#fff;cursor:pointer}
-select{background:#334155;color:#e2e8f0;border:none;padding:.5rem;border-radius:6px}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
+header { padding: 1rem; background: #1e293b; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+header h1 { font-size: 1.1rem; }
+.controls { display: flex; gap: .5rem; align-items: center; }
+select, .clear-btn { background: #334155; color: #e2e8f0; border: none; padding: .5rem .75rem; border-radius: 6px; cursor: pointer; font-size: .9rem; }
+.clear-btn:hover { background: #475569; }
+#chat { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
+.msg { max-width: 85%; padding: .75rem 1rem; border-radius: 12px; white-space: pre-wrap; line-height: 1.5; font-size: .95rem; }
+.user { align-self: flex-end; background: #2563eb; }
+.bot { align-self: flex-start; background: #1e293b; border: 1px solid #334155; }
+.bot code { background: #0f172a; padding: .1rem .3rem; border-radius: 4px; font-family: monospace; }
+form { display: flex; gap: .5rem; padding: 1rem; background: #1e293b; }
+input { flex: 1; padding: .75rem; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; outline: none; }
+input:focus { border-color: #2563eb; }
+button[type=submit] { padding: .75rem 1.5rem; border-radius: 8px; border: none; background: #2563eb; color: #fff; cursor: pointer; font-weight: 600; }
+button[type=submit]:disabled { opacity: .5; cursor: not-allowed; }
+.typing { color: #94a3b8; font-style: italic; }
 </style>
 </head>
 <body>
 <header>
-<h1>🤖 AI Code Assistant</h1>
-<select id="lang">
-<option value="pl">Polski</option>
-<option value="en">English</option>
-<option value="de">Deutsch</option>
-<option value="es">Español</option>
-</select>
+  <h1>🤖 AI Code Assistant</h1>
+  <div class="controls">
+    <select id="lang">
+      <option value="pl">Polski</option>
+      <option value="en">English</option>
+      <option value="de">Deutsch</option>
+      <option value="es">Español</option>
+    </select>
+    <button class="clear-btn" id="clear" type="button">Nowy czat</button>
+  </div>
 </header>
 <div id="chat"></div>
 <form id="form">
-<input id="input" placeholder="Zapytaj o kod..." autocomplete="off">
-<button id="send" type="submit">Wyślij</button>
+  <input id="input" placeholder="Zapytaj o kod..." autocomplete="off">
+  <button id="send" type="submit">Wyślij</button>
 </form>
 <script>
-const chat=document.getElementById('chat'),form=document.getElementById('form'),input=document.getElementById('input'),send=document.getElementById('send'),lang=document.getElementById('lang');
-function addMsg(t,c){const d=document.createElement('div');d.className='msg '+c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;}
-form.addEventListener('submit',async e=>{
-e.preventDefault();const m=input.value.trim();if(!m)return;addMsg(m,'user');input.value='';send.disabled=true;
-try{const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:m,lang:lang.value})});const d=await r.json();addMsg(d.reply,'bot');}
-catch(err){addMsg('Błąd: '+err.message,'bot');}
-finally{send.disabled=false;input.focus();}
+const chat = document.getElementById('chat');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const send = document.getElementById('send');
+const lang = document.getElementById('lang');
+const clearBtn = document.getElementById('clear');
+
+let history = [];
+
+function addMsg(text, cls) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + cls;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return div;
+}
+
+clearBtn.addEventListener('click', () => {
+  history = [];
+  chat.innerHTML = '';
+  input.focus();
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  addMsg(msg, 'user');
+  input.value = '';
+  send.disabled = true;
+
+  const loading = addMsg('Myślę...', 'bot typing');
+
+  try {
+    const res = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg, lang: lang.value, history })
+    });
+
+    const raw = await res.text();
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error('Serwer zwrócił błąd (' + res.status + ')');
+    }
+
+    loading.remove();
+
+    if (!res.ok || data.error) {
+      addMsg('Błąd: ' + (data.error || 'nieznany'), 'bot');
+      return;
+    }
+
+    addMsg(data.reply, 'bot');
+    history.push({ role: 'user', text: msg });
+    history.push({ role: 'bot', text: data.reply });
+    if (history.length > 20) history = history.slice(-20);
+  } catch (err) {
+    loading.remove();
+    addMsg('Błąd: ' + err.message, 'bot');
+  } finally {
+    send.disabled = false;
+    input.focus();
+  }
 });
 </script>
 </body>
@@ -67,13 +138,38 @@ async def home():
 
 @app.post("/chat")
 async def chat(request: Request):
-    data = await request.json()
-    user_msg = data.get("message", "").strip()
-    lang = data.get("lang", "pl")
+    try:
+        data = await request.json()
+        user_msg = (data.get("message") or "").strip()
+        lang_code = data.get("lang", "pl")
+        history = data.get("history") or []
 
-    if not user_msg:
-        return {"reply": "Napisz coś :)"}
+        if not user_msg:
+            return {"reply": "Napisz coś :)"}
 
-    system = f"Jesteś asystentem programisty. {LANGS.get(lang, LANGS['pl'])}"
-    response = model.generate_content(f"{system}\n\nUżytkownik: {user_msg}")
-    return {"reply": response.text}
+        if not os.getenv("GEMINI_API_KEY"):
+            return JSONResponse({"error": "Brak zmiennej GEMINI_API_KEY w Vercel"}, status_code=500)
+
+        lang_instruction = LANGS.get(lang_code, LANGS["pl"])
+
+        context = ""
+        for item in history[-10:]:
+            who = "Użytkownik" if item.get("role") == "user" else "Asystent"
+            context += f"{who}: {item.get('text', '')}\n"
+
+        prompt = (
+            f"Jesteś doświadczonym asystentem programisty. {lang_instruction} "
+            f"Odpowiadaj konkretnie, dawaj przykłady kodu w blokach ``` jeśli to potrzebne.\n\n"
+            f"Historia rozmowy:\n{context}\n"
+            f"Użytkownik: {user_msg}"
+        )
+
+        response = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt,
+        )
+
+        return {"reply": response.text}
+
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
