@@ -1,2 +1,2 @@
 fastapi
-google-genai
+groq
