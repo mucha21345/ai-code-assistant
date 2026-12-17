@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 app = FastAPI()
 
-MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+MODEL = "qwen/qwen3.8-27b"
 
 HTML = r"""<!DOCTYPE html>
 <html lang="pl" data-theme="dark">
