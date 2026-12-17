@@ -1,8 +1,8 @@
 import os
 import re
+import json
+import urllib.request
 from groq import Groq
-from google.oauth2 import id_token
-from google.auth.transport import requests as google_requests
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 
@@ -10,7 +10,6 @@ client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 app = FastAPI()
 
 MODEL = "qwen/qwen3.8-27b"
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 
 HTML = r"""<!DOCTYPE html>
 <html lang="pl" data-theme="dark">
@@ -109,7 +108,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <div class="divider">lub e-mailem (demo)</div>
     <input class="email-input" id="auth-email" placeholder="twoj@email.com" type="email">
     <button class="auth-btn" id="auth-email-btn">Wejdz z e-mailem</button>
-    <p class="login-note">Logowanie przez Google jest prawdziwe (weryfikacja tokenu na serwerze). E-mail to tryb demo lokalny.</p>
+    <p class="login-note">Logowanie Google jest weryfikowane na serwerze. E-mail to tryb demo lokalny.</p>
   </div>
 </div>
 
@@ -506,8 +505,10 @@ async def auth_google(request: Request):
         token = data.get("credential")
         if not token:
             return JSONResponse({"error": "Brak tokenu"}, status_code=400)
-        idinfo = id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_CLIENT_ID)
-        return {"user": {"name": idinfo.get("name"), "email": idinfo.get("email")}}
+        url = f"https://oauth2.googleapis.com/tokeninfo?id_token={token}"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            info = json.loads(resp.read().decode())
+        return {"user": {"name": info.get("name"), "email": info.get("email")}}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=401)
 
