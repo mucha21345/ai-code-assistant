@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 app = FastAPI()
 
-MODEL = "llama-3.3-70b-versatile"
+MODEL = "openai/gpt-oss-120b"
 
 HTML = r"""<!DOCTYPE html>
 <html lang="pl">
