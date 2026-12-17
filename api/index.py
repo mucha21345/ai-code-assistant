@@ -1,5 +1,4 @@
 import os
-import json
 from groq import Groq
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
@@ -15,23 +14,27 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Code Assistant</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%2310a37f%22/><text y=%22.9em%22 x=%22.5em%22 font-size=%2260%22 text-anchor=%22middle%22 fill=%22white%22>⚡</text></svg>">
 <style>
 :root{--bg:#212121;--sidebar:#171717;--panel:#2f2f2f;--text:#ececec;--muted:#9b9b9b;--accent:#10a37f;--border:#383838;--code-bg:#0d0d0d;}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;overflow:hidden}
 .sidebar{width:270px;background:var(--sidebar);display:flex;flex-direction:column;padding:12px;border-right:1px solid var(--border);gap:8px}
-.sidebar h1{font-size:.95rem;font-weight:600;padding:6px 8px}
+.logo{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;padding:6px 8px}
+.logo-mark{width:26px;height:26px;border-radius:8px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.9rem;flex-shrink:0}
 .new-chat{background:transparent;border:1px solid var(--border);color:var(--text);padding:10px;border-radius:8px;cursor:pointer;text-align:left;font-size:.9rem}
 .new-chat:hover{background:#2a2a2a}
-.label{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px;padding-left:4px}
-.mode-group{display:flex;gap:4px}
-.mode-btn{flex:1;background:transparent;border:1px solid var(--border);color:var(--muted);padding:8px;border-radius:8px;cursor:pointer;font-size:.82rem}
-.mode-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px;padding-left:4px}
 .ctx-btn{background:transparent;border:1px solid var(--border);color:var(--text);padding:10px;border-radius:8px;cursor:pointer;font-size:.88rem;text-align:left}
 .ctx-btn:hover{background:#2a2a2a}
-.lang-select{background:transparent;border:1px solid var(--border);color:var(--text);padding:8px;border-radius:8px;font-size:.85rem;cursor:pointer;margin-top:auto}
-.history-item{padding:8px 10px;border-radius:6px;font-size:.83rem;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-wrap{overflow-y:auto;max-height:220px;display:flex;flex-direction:column;gap:2px}
+.history-item{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:6px;font-size:.83rem;color:var(--muted);cursor:pointer;gap:6px}
 .history-item:hover{background:#2a2a2a;color:var(--text)}
+.history-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.history-del{background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:.9rem;padding:2px 5px;border-radius:4px;line-height:1}
+.history-del:hover{color:#f87171;background:rgba(248,113,113,.1)}
+.lang-select{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:8px;font-size:.85rem;cursor:pointer;margin-top:auto;color-scheme:dark}
+.lang-select option{background:var(--panel);color:var(--text)}
 .main{flex:1;display:flex;flex-direction:column;max-width:920px;margin:0 auto;width:100%}
 #chat{flex:1;overflow-y:auto;padding:24px 16px;display:flex;flex-direction:column;gap:20px}
 .msg-row{display:flex;gap:14px;align-items:flex-start}
@@ -50,14 +53,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .code-btn:hover{color:var(--text)}
 .typing{color:var(--muted);font-style:italic}
 .input-wrap{padding:12px 16px 20px}
-.form{background:var(--panel);border:1px solid var(--border);border-radius:16px;display:flex;align-items:center;padding:8px 8px 8px 16px;gap:8px}
-.form input{flex:1;background:transparent;border:none;color:var(--text);font-size:.95rem;outline:none;padding:6px 0}
+.form{background:var(--panel);border:1px solid var(--border);border-radius:16px;display:flex;align-items:center;padding:8px 8px 8px 12px;gap:8px;flex-wrap:wrap}
+.form input{flex:1;min-width:150px;background:transparent;border:none;color:var(--text);font-size:.95rem;outline:none;padding:6px 0}
+.mode-pills{display:flex;gap:4px}
+.pill{background:transparent;border:1px solid var(--border);color:var(--muted);padding:5px 10px;border-radius:14px;cursor:pointer;font-size:.78rem}
+.pill.active{background:var(--accent);color:#fff;border-color:var(--accent)}
 .send-btn{background:var(--accent);border:none;color:#fff;width:34px;height:34px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:1rem}
 .send-btn:disabled{opacity:.4;cursor:not-allowed}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
 .modal-backdrop.open{display:flex}
 .modal{background:var(--sidebar);border:1px solid var(--border);border-radius:14px;padding:20px;width:min(520px,92vw);max-height:85vh;overflow-y:auto}
-.modal h2{font-size:1rem;margin-bottom:14px}
+.modal h2{font-size:1rem;margin-bottom:6px}
+.modal .hint{font-size:.8rem;color:var(--muted);margin-bottom:14px;line-height:1.4}
 .modal label{display:block;font-size:.8rem;color:var(--muted);margin:10px 0 4px}
 .modal input,.modal textarea{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:8px;font-size:.88rem;font-family:inherit;outline:none}
 .modal textarea{min-height:90px;resize:vertical}
@@ -69,26 +76,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 </head>
 <body>
 <aside class="sidebar">
-  <h1>🤖 AI Code Assistant</h1>
+  <div class="logo"><div class="logo-mark">⚡</div> AI Code Assistant</div>
   <button class="new-chat" id="clear" type="button">＋ Nowy czat</button>
 
-  <div class="label">Tryb</div>
-  <div class="mode-group">
-    <button class="mode-btn active" id="mode-code" type="button">Kod</button>
-    <button class="mode-btn" id="mode-mentor" type="button">Mentor</button>
-  </div>
+  <div class="label">Historia</div>
+  <div class="history-wrap" id="history-list"></div>
 
   <div class="label">Kontekst projektu</div>
   <button class="ctx-btn" id="open-context" type="button">⚙️ Mój projekt</button>
 
-  <div class="label">Historia</div>
-  <div id="history-list" style="overflow-y:auto;max-height:220px"></div>
-
   <select class="lang-select" id="lang">
-    <option value="pl">Polski</option>
-    <option value="en">English</option>
-    <option value="de">Deutsch</option>
-    <option value="es">Español</option>
+    <option value="pl">🇵🇱 Polski</option>
+    <option value="en">🇬🇧 English</option>
+    <option value="de">🇩🇪 Deutsch</option>
+    <option value="es">🇪🇸 Español</option>
   </select>
 </aside>
 
@@ -97,6 +98,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   <div class="input-wrap">
     <form class="form" id="form">
       <input id="input" placeholder="Napisz wiadomość..." autocomplete="off">
+      <div class="mode-pills">
+        <button class="pill active" id="pill-code" type="button">Kod</button>
+        <button class="pill" id="pill-mentor" type="button">Mentor</button>
+      </div>
       <button class="send-btn" id="send" type="submit">➤</button>
     </form>
   </div>
@@ -105,6 +110,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <div class="modal-backdrop" id="ctx-modal">
   <div class="modal">
     <h2>Kontekst projektu</h2>
+    <p class="hint">Podaj informacje o swoim projekcie — AI będzie je znać przy każdej odpowiedzi. Wszystko zapisuje się lokalnie w Twojej przeglądarce.</p>
     <label>Język / wersja</label>
     <input id="ctx-lang" placeholder="np. Python 3.12, FastAPI">
     <label>Frameworki / biblioteki</label>
@@ -125,8 +131,8 @@ const input = document.getElementById('input');
 const send = document.getElementById('send');
 const lang = document.getElementById('lang');
 const clearBtn = document.getElementById('clear');
-const modeCode = document.getElementById('mode-code');
-const modeMentor = document.getElementById('mode-mentor');
+const pillCode = document.getElementById('pill-code');
+const pillMentor = document.getElementById('pill-mentor');
 const openCtx = document.getElementById('open-context');
 const ctxModal = document.getElementById('ctx-modal');
 const ctxLang = document.getElementById('ctx-lang');
@@ -146,12 +152,12 @@ function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').repla
 function setMode(m){
   mode = m;
   localStorage.setItem('acc_mode', m);
-  modeCode.classList.toggle('active', m === 'code');
-  modeMentor.classList.toggle('active', m === 'mentor');
+  pillCode.classList.toggle('active', m === 'code');
+  pillMentor.classList.toggle('active', m === 'mentor');
 }
 
-modeCode.addEventListener('click', () => setMode('code'));
-modeMentor.addEventListener('click', () => setMode('mentor'));
+pillCode.addEventListener('click', () => setMode('code'));
+pillMentor.addEventListener('click', () => setMode('mentor'));
 setMode(mode);
 
 ctxLang.value = projectCtx.lang || '';
@@ -216,7 +222,7 @@ function addRow(text, role){
   row.className = 'msg-row ' + role;
   const avatar = document.createElement('div');
   avatar.className = 'avatar ' + role;
-  avatar.textContent = role === 'bot' ? '🤖' : '👤';
+  avatar.textContent = role === 'bot' ? '⚡' : '👤';
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   if (role === 'bot') renderContent(bubble, text);
@@ -230,15 +236,30 @@ function addRow(text, role){
 
 function renderHistory(){
   historyList.innerHTML = '';
-  sessions.slice().reverse().forEach((s) => {
+  sessions.slice().reverse().forEach((s, revIdx) => {
+    const idx = sessions.length - 1 - revIdx;
     const div = document.createElement('div');
     div.className = 'history-item';
-    div.textContent = s.title || 'Rozmowa';
-    div.addEventListener('click', () => {
+    const title = document.createElement('span');
+    title.className = 'history-title';
+    title.textContent = s.title || 'Rozmowa';
+    title.addEventListener('click', () => {
       history = s.messages || [];
       chat.innerHTML = '';
       history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot'));
     });
+    const del = document.createElement('button');
+    del.className = 'history-del';
+    del.textContent = '✕';
+    del.title = 'Usuń czat';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sessions.splice(idx, 1);
+      localStorage.setItem('acc_sessions', JSON.stringify(sessions));
+      renderHistory();
+    });
+    div.appendChild(title);
+    div.appendChild(del);
     historyList.appendChild(div);
   });
 }
