@@ -1,5 +1,5 @@
 import os
-import base64
+import re
 from groq import Groq
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
@@ -61,6 +61,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .msg-row.user .bubble{background:var(--panel);border-bottom-right-radius:4px}
 .msg-row.bot .bubble{background:transparent;padding-left:0}
 .bubble code{background:var(--code-bg);padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86rem}
+.bubble strong{font-weight:700}
 .code-block{position:relative;background:var(--code-bg);border:1px solid var(--border);border-radius:10px;margin:10px 0;overflow:hidden}
 .code-block pre{padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.84rem;line-height:1.55}
 .code-actions{position:absolute;top:6px;right:6px;display:flex;gap:4px}
@@ -525,49 +526,11 @@ verifyCancel.addEventListener('click', () => verifyModal.classList.remove('open'
 
 function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
-ctxLang.value = projectCtx.lang || '';
-ctxStack.value = projectCtx.stack || '';
-ctxRules.value = projectCtx.rules || '';
-openCtx.addEventListener('click', () => ctxModal.classList.add('open'));
-ctxCancel.addEventListener('click', () => ctxModal.classList.remove('open'));
-ctxSave.addEventListener('click', () => {
-  projectCtx = { lang: ctxLang.value, stack: ctxStack.value, rules: ctxRules.value };
-  localStorage.setItem('acc_ctx', JSON.stringify(projectCtx));
-  ctxModal.classList.remove('open');
-});
-
-// ZALACZNIKI
-attachBtn.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = reader.result;
-    attachments.push({ dataUrl, mime: file.type });
-    renderPreview();
-  };
-  reader.readAsDataURL(file);
-  fileInput.value = '';
-});
-function renderPreview(){
-  previewRow.innerHTML = '';
-  attachments.forEach((att, idx) => {
-    const div = document.createElement('div');
-    div.className = 'preview-img';
-    const img = document.createElement('img');
-    img.src = att.dataUrl;
-    const del = document.createElement('button');
-    del.className = 'preview-del';
-    del.textContent = 'x';
-    del.addEventListener('click', () => {
-      attachments.splice(idx, 1);
-      renderPreview();
-    });
-    div.appendChild(img);
-    div.appendChild(del);
-    previewRow.appendChild(div);
-  });
+function formatMarkdown(text){
+  let html = escapeHtml(text);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  return html;
 }
 
 function renderContent(el, text){
@@ -606,7 +569,7 @@ function renderContent(el, text){
       el.appendChild(block);
     } else {
       const span = document.createElement('span');
-      span.innerHTML = escapeHtml(part).replace(/`([^`]+)`/g, '<code>$1</code>');
+      span.innerHTML = formatMarkdown(part);
       el.appendChild(span);
     }
   }
@@ -684,6 +647,39 @@ clearBtn.addEventListener('click', () => {
   input.focus();
 });
 
+attachBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = reader.result;
+    attachments.push({ dataUrl, mime: file.type });
+    renderPreview();
+  };
+  reader.readAsDataURL(file);
+  fileInput.value = '';
+});
+function renderPreview(){
+  previewRow.innerHTML = '';
+  attachments.forEach((att, idx) => {
+    const div = document.createElement('div');
+    div.className = 'preview-img';
+    const img = document.createElement('img');
+    img.src = att.dataUrl;
+    const del = document.createElement('button');
+    del.className = 'preview-del';
+    del.textContent = 'x';
+    del.addEventListener('click', () => {
+      attachments.splice(idx, 1);
+      renderPreview();
+    });
+    div.appendChild(img);
+    div.appendChild(del);
+    previewRow.appendChild(div);
+  });
+}
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = input.value.trim();
@@ -758,6 +754,13 @@ LANGS = {
     "es": "Responde en espanol.",
 }
 
+def strip_emojis(text: str) -> str:
+    return re.sub(
+        r'[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F02F]',
+        '',
+        text
+    )
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
     return HTML
@@ -788,7 +791,7 @@ async def chat(request: Request):
         system = (
             f"Jestes asystentem programisty. {lang_instruction} "
             f"Dawaj konkretny kod, krotko wyjasnij co robi, uczciwie mow o niepewnosci. "
-            f"Kod formatuj w blokach ```."
+            f"Kod formatuj w blokach ```. Nie uzywaj zadnych emoji w odpowiedziach."
         )
         if ctx_text:
             system += f"\n\nKontekst projektu:\n{ctx_text}"
@@ -822,7 +825,7 @@ async def chat(request: Request):
                 for chunk in completion:
                     delta = chunk.choices[0].delta.content
                     if delta:
-                        yield delta
+                        yield strip_emojis(delta)
             except Exception as e:
                 yield f"\n[Blad: {e}]"
 
