@@ -1,4 +1,5 @@
 import os
+import base64
 from groq import Groq
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
@@ -6,7 +7,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 app = FastAPI()
 
-MODEL = "openai/gpt-oss-120b"
+MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
 HTML = r"""<!DOCTYPE html>
 <html lang="pl" data-theme="dark">
@@ -68,9 +69,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .typing{color:var(--muted);font-style:italic}
 .input-wrap{padding:12px 18px 22px}
 .form{background:var(--panel);border:1px solid var(--border);border-radius:14px;display:flex;align-items:center;padding:8px 8px 8px 14px;gap:8px}
-.form input{flex:1;min-width:150px;background:transparent;border:none;color:var(--text);font-size:.92rem;outline:none;padding:6px 0}
+.form input[type=text]{flex:1;min-width:150px;background:transparent;border:none;color:var(--text);font-size:.92rem;outline:none;padding:6px 0}
+.attach-btn{background:transparent;border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:9px;cursor:pointer;font-size:.78rem}
+.attach-btn:hover{background:var(--sidebar)}
 .send-btn{background:var(--accent);border:none;color:#fff;padding:0 16px;height:34px;border-radius:9px;cursor:pointer;font-size:.82rem;font-weight:600}
 .send-btn:disabled{opacity:.4;cursor:not-allowed}
+.preview-row{display:flex;gap:8px;flex-wrap:wrap;padding:0 18px 8px}
+.preview-img{position:relative;width:70px;height:70px;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
+.preview-img img{width:100%;height:100%;object-fit:cover}
+.preview-del{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:.7rem;cursor:pointer;line-height:1}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
 .modal-backdrop.open{display:flex}
 .modal{background:var(--sidebar);border:1px solid var(--border);border-radius:14px;padding:22px;width:min(520px,92vw);max-height:85vh;overflow-y:auto}
@@ -96,14 +103,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   <div class="login-card">
     <h2>Kodra</h2>
     <p class="tagline" data-i18n="tagline">Asystent programisty, ktory mowi prawde o tym, czego nie wie.</p>
-
     <button class="auth-btn" id="auth-google" data-i18n="login_google">Kontynuuj z Google</button>
     <button class="auth-btn" id="auth-github" data-i18n="login_github">Kontynuuj z GitHub</button>
-
     <div class="divider" data-i18n="login_or_email">lub e-mailem</div>
     <input class="email-input" id="auth-email" placeholder="twoj@email.com" type="email">
     <button class="auth-btn" id="auth-email-btn" data-i18n="login_email_btn">Wejdz z e-mailem</button>
-
     <p class="login-note" data-i18n="login_note">Demo logowanie — dane zapisuja sie tylko lokalnie w przegladarce.</p>
   </div>
 </div>
@@ -113,15 +117,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <h1>Kodra</h1>
     <span data-i18n="brand_sub">asystent programisty</span>
   </div>
-
   <button class="new-chat" id="clear" type="button" data-i18n="new_chat">Nowy czat</button>
-
   <div class="label" data-i18n="history">Historia</div>
   <div class="history-wrap" id="history-list"></div>
-
   <div class="label" data-i18n="project_context">Kontekst projektu</div>
   <button class="ctx-btn" id="open-context" type="button" data-i18n="my_project">Moj projekt</button>
-
   <div class="side-footer">
     <div class="user-chip"><span id="user-name">Gosc</span></div>
     <button class="theme-btn" id="open-settings" type="button" data-i18n="settings">Ustawienia</button>
@@ -131,9 +131,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 
 <main class="main hidden" id="main">
   <div id="chat"></div>
+  <div class="preview-row" id="preview-row"></div>
   <div class="input-wrap">
     <form class="form" id="form">
-      <input id="input" placeholder="Napisz wiadomosc..." data-i18n-ph="input_placeholder" autocomplete="off">
+      <input id="input" type="text" placeholder="Napisz wiadomosc..." data-i18n-ph="input_placeholder" autocomplete="off">
+      <button class="attach-btn" id="attach-btn" type="button" data-i18n="attach">Zdjecie</button>
+      <input id="file-input" type="file" accept="image/*" style="display:none">
       <button class="send-btn" id="send" type="submit" data-i18n="send">Wyslij</button>
     </form>
   </div>
@@ -233,6 +236,7 @@ const I18N = {
     logout: "Wyloguj",
     input_placeholder: "Napisz wiadomosc...",
     send: "Wyslij",
+    attach: "Zdjecie",
     ctx_title: "Kontekst projektu",
     ctx_hint: "Podaj informacje o swoim projekcie — AI bedzie je znac przy kazdej odpowiedzi.",
     ctx_lang_label: "Jezyk / wersja",
@@ -271,6 +275,7 @@ const I18N = {
     logout: "Log out",
     input_placeholder: "Type a message...",
     send: "Send",
+    attach: "Photo",
     ctx_title: "Project context",
     ctx_hint: "Tell the AI about your project — it will use it in every answer.",
     ctx_lang_label: "Language / version",
@@ -309,6 +314,7 @@ const I18N = {
     logout: "Abmelden",
     input_placeholder: "Nachricht schreiben...",
     send: "Senden",
+    attach: "Foto",
     ctx_title: "Projektkontext",
     ctx_hint: "Erzaehle der KI von deinem Projekt — sie nutzt es in jeder Antwort.",
     ctx_lang_label: "Sprache / Version",
@@ -347,6 +353,7 @@ const I18N = {
     logout: "Cerrar sesion",
     input_placeholder: "Escribe un mensaje...",
     send: "Enviar",
+    attach: "Foto",
     ctx_title: "Contexto del proyecto",
     ctx_hint: "Cuentale a la IA sobre tu proyecto — lo usara en cada respuesta.",
     ctx_lang_label: "Lenguaje / version",
@@ -404,6 +411,9 @@ const verifyCodeEl = document.getElementById('verify-code');
 const verifyInput = document.getElementById('verify-input');
 const verifyCancel = document.getElementById('verify-cancel');
 const verifyConfirm = document.getElementById('verify-confirm');
+const attachBtn = document.getElementById('attach-btn');
+const fileInput = document.getElementById('file-input');
+const previewRow = document.getElementById('preview-row');
 
 let user = JSON.parse(localStorage.getItem('acc_user') || 'null');
 let history = [];
@@ -411,6 +421,7 @@ let projectCtx = JSON.parse(localStorage.getItem('acc_ctx') || '{"lang":"","stac
 let sessions = JSON.parse(localStorage.getItem('acc_sessions') || '[]');
 let uiLang = localStorage.getItem('acc_lang') || 'pl';
 let theme = localStorage.getItem('acc_theme') || 'dark';
+let attachments = [];
 
 function applyTheme(t){
   theme = t;
@@ -525,6 +536,40 @@ ctxSave.addEventListener('click', () => {
   ctxModal.classList.remove('open');
 });
 
+// ZALACZNIKI
+attachBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = reader.result;
+    attachments.push({ dataUrl, mime: file.type });
+    renderPreview();
+  };
+  reader.readAsDataURL(file);
+  fileInput.value = '';
+});
+function renderPreview(){
+  previewRow.innerHTML = '';
+  attachments.forEach((att, idx) => {
+    const div = document.createElement('div');
+    div.className = 'preview-img';
+    const img = document.createElement('img');
+    img.src = att.dataUrl;
+    const del = document.createElement('button');
+    del.className = 'preview-del';
+    del.textContent = 'x';
+    del.addEventListener('click', () => {
+      attachments.splice(idx, 1);
+      renderPreview();
+    });
+    div.appendChild(img);
+    div.appendChild(del);
+    previewRow.appendChild(div);
+  });
+}
+
 function renderContent(el, text){
   const parts = text.split(/(```[\s\S]*?```)/g);
   el.innerHTML = '';
@@ -567,13 +612,24 @@ function renderContent(el, text){
   }
 }
 
-function addRow(text, role){
+function addRow(text, role, images){
   const row = document.createElement('div');
   row.className = 'msg-row ' + role;
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   if (role === 'bot') renderContent(bubble, text);
   else bubble.textContent = text;
+  if (images && images.length){
+    images.forEach(src => {
+      const img = document.createElement('img');
+      img.src = src;
+      img.style.maxWidth = '220px';
+      img.style.borderRadius = '8px';
+      img.style.display = 'block';
+      img.style.marginTop = '6px';
+      bubble.appendChild(img);
+    });
+  }
   row.appendChild(bubble);
   chat.appendChild(row);
   chat.scrollTop = chat.scrollHeight;
@@ -592,7 +648,7 @@ function renderHistory(){
     title.addEventListener('click', () => {
       history = s.messages || [];
       chat.innerHTML = '';
-      history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot'));
+      history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
     });
     const del = document.createElement('button');
     del.className = 'history-del';
@@ -622,6 +678,8 @@ function saveSession(){
 clearBtn.addEventListener('click', () => {
   saveSession();
   history = [];
+  attachments = [];
+  renderPreview();
   chat.innerHTML = '';
   input.focus();
 });
@@ -629,20 +687,33 @@ clearBtn.addEventListener('click', () => {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = input.value.trim();
-  if (!msg) return;
-  addRow(msg, 'user');
+  if (!msg && !attachments.length) return;
+
+  const imgs = attachments.map(a => a.dataUrl);
+  addRow(msg || '[zdjecie]', 'user', imgs);
+  const sentAttachments = attachments.slice();
   input.value = '';
+  attachments = [];
+  renderPreview();
   send.disabled = true;
+
   const { bubble } = addRow('', 'bot');
   bubble.classList.add('typing');
   bubble.textContent = '...';
   let full = '';
   let firstChunk = true;
+
   try {
     const res = await fetch('/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: msg, lang: uiLang, history, project: projectCtx })
+      body: JSON.stringify({
+        message: msg,
+        lang: uiLang,
+        history,
+        project: projectCtx,
+        images: sentAttachments.map(a => ({ data: a.dataUrl, mime: a.mime }))
+      })
     });
     if (!res.ok) {
       const raw = await res.text();
@@ -663,7 +734,7 @@ form.addEventListener('submit', async (e) => {
       renderContent(bubble, full);
       chat.scrollTop = chat.scrollHeight;
     }
-    history.push({ role: 'user', text: msg });
+    history.push({ role: 'user', text: msg, images: imgs });
     history.push({ role: 'bot', text: full });
     if (history.length > 8) history = history.slice(-8);
   } catch (err) {
@@ -699,9 +770,10 @@ async def chat(request: Request):
         lang_code = data.get("lang", "pl")
         history = data.get("history") or []
         project = data.get("project") or {}
+        images = data.get("images") or []
 
-        if not user_msg:
-            return JSONResponse({"error": "Napisz cos"}, status_code=400)
+        if not user_msg and not images:
+            return JSONResponse({"error": "Napisz cos lub dodaj zdjecie"}, status_code=400)
         if not os.getenv("GROQ_API_KEY"):
             return JSONResponse({"error": "Brak GROQ_API_KEY"}, status_code=500)
 
@@ -725,7 +797,19 @@ async def chat(request: Request):
         for item in history[-6:]:
             role = "user" if item.get("role") == "user" else "assistant"
             messages.append({"role": role, "content": item.get("text", "")})
-        messages.append({"role": "user", "content": user_msg})
+
+        if images:
+            content = []
+            if user_msg:
+                content.append({"type": "text", "text": user_msg})
+            for img in images:
+                content.append({
+                    "type": "image_url",
+                    "image_url": {"url": img.get("data")}
+                })
+            messages.append({"role": "user", "content": content})
+        else:
+            messages.append({"role": "user", "content": user_msg})
 
         def stream():
             try:
