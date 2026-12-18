@@ -37,7 +37,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .email-input{width:100%;padding:11px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.88rem;margin-bottom:10px;outline:none}
 .login-note{font-size:.7rem;color:var(--muted);margin-top:16px;line-height:1.45}
 
-.sidebar{width:260px;background:var(--sidebar);display:flex;flex-direction:column;padding:14px 12px;border-right:1px solid var(--border);gap:10px}
+/* MOBILE TOPBAR */
+.topbar{display:none;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--sidebar);border-bottom:1px solid var(--border)}
+.topbar h1{font-size:1rem;font-weight:700}
+.menu-btn{background:transparent;border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:.82rem}
+
+.sidebar{width:260px;background:var(--sidebar);display:flex;flex-direction:column;padding:14px 12px;border-right:1px solid var(--border);gap:10px;transition:transform .2s ease}
 .brand h1{font-size:1.15rem;font-weight:700;letter-spacing:-.02em}
 .brand span{font-size:.66rem;color:var(--muted);letter-spacing:.03em;text-transform:uppercase}
 .new-chat{background:transparent;border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:9px;cursor:pointer;text-align:left;font-size:.86rem;font-weight:500}
@@ -65,12 +70,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .code-actions{position:absolute;top:6px;right:6px;display:flex;gap:4px}
 .code-btn{background:var(--panel);border:1px solid var(--border);color:var(--muted);padding:4px 8px;font-size:.7rem;border-radius:5px;cursor:pointer}
 .typing{color:var(--muted);font-style:italic}
-.input-wrap{padding:12px 18px 22px}
-.form{background:var(--panel);border:1px solid var(--border);border-radius:14px;display:flex;align-items:center;padding:8px 8px 8px 14px;gap:8px}
-.form input[type=text]{flex:1;min-width:150px;background:transparent;border:none;color:var(--text);font-size:.92rem;outline:none;padding:6px 0}
+.input-wrap{padding:12px 14px 18px}
+.form{background:var(--panel);border:1px solid var(--border);border-radius:14px;display:flex;align-items:center;padding:8px 8px 8px 14px;gap:8px;flex-wrap:wrap}
+.form input[type=text]{flex:1;min-width:130px;background:transparent;border:none;color:var(--text);font-size:.92rem;outline:none;padding:6px 0}
 .attach-btn{background:transparent;border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:9px;cursor:pointer;font-size:.78rem}
 .send-btn{background:var(--accent);border:none;color:#fff;padding:0 16px;height:34px;border-radius:9px;cursor:pointer;font-size:.82rem;font-weight:600}
-.preview-row{display:flex;gap:8px;flex-wrap:wrap;padding:0 18px 8px}
+.preview-row{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 8px}
 .preview-img{position:relative;width:70px;height:70px;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
 .preview-img img{width:100%;height:100%;object-fit:cover}
 .preview-del{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:.7rem;cursor:pointer;line-height:1}
@@ -88,7 +93,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .settings-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:.85rem}
 .settings-row:last-child{border-bottom:none}
 .settings-row button{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:7px;cursor:pointer;font-size:.78rem}
-@media (max-width:760px){.sidebar{display:none}.bubble{max-width:90%}}
+
+/* MOBILE */
+.sidebar-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40}
+@media (max-width:760px){
+  body{flex-direction:column}
+  .topbar{display:flex}
+  .sidebar{position:fixed;top:0;left:0;bottom:0;z-index:45;transform:translateX(-100%);box-shadow:4px 0 24px rgba(0,0,0,.4)}
+  .sidebar.open{transform:translateX(0)}
+  .sidebar-backdrop.open{display:block}
+  .bubble{max-width:92%}
+}
 </style>
 </head>
 <body>
@@ -111,6 +126,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <p class="login-note">Logowanie Google jest weryfikowane na serwerze. E-mail to tryb demo lokalny.</p>
   </div>
 </div>
+
+<div class="topbar hidden" id="topbar">
+  <button class="menu-btn" id="menu-btn" type="button">Menu</button>
+  <h1>Kodra</h1>
+  <button class="menu-btn" id="menu-btn-right" type="button">Nowy</button>
+</div>
+
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
 <aside class="sidebar hidden" id="sidebar">
   <div class="brand">
@@ -184,6 +207,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <script>
 const loginScreen = document.getElementById('login-screen');
 const sidebar = document.getElementById('sidebar');
+const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+const topbar = document.getElementById('topbar');
 const main = document.getElementById('main');
 const chat = document.getElementById('chat');
 const form = document.getElementById('form');
@@ -208,6 +233,8 @@ const setEmailVal = document.getElementById('set-email-val');
 const attachBtn = document.getElementById('attach-btn');
 const fileInput = document.getElementById('file-input');
 const previewRow = document.getElementById('preview-row');
+const menuBtn = document.getElementById('menu-btn');
+const menuBtnRight = document.getElementById('menu-btn-right');
 
 let user = JSON.parse(localStorage.getItem('acc_user') || 'null');
 let history = [];
@@ -215,6 +242,26 @@ let projectCtx = JSON.parse(localStorage.getItem('acc_ctx') || '{"lang":"","stac
 let sessions = JSON.parse(localStorage.getItem('acc_sessions') || '[]');
 let theme = localStorage.getItem('acc_theme') || 'dark';
 let attachments = [];
+
+function openSidebar(){
+  sidebar.classList.add('open');
+  sidebarBackdrop.classList.add('open');
+}
+function closeSidebar(){
+  sidebar.classList.remove('open');
+  sidebarBackdrop.classList.remove('open');
+}
+menuBtn.addEventListener('click', openSidebar);
+sidebarBackdrop.addEventListener('click', closeSidebar);
+menuBtnRight.addEventListener('click', () => {
+  saveSession();
+  history = [];
+  attachments = [];
+  renderPreview();
+  chat.innerHTML = '';
+  closeSidebar();
+  input.focus();
+});
 
 function applyTheme(t){
   theme = t;
@@ -259,11 +306,15 @@ logoutBtn.addEventListener('click', () => {
   localStorage.removeItem('acc_user');
   loginScreen.classList.remove('hidden');
   sidebar.classList.add('hidden');
+  topbar.classList.add('hidden');
   main.classList.add('hidden');
+  closeSidebar();
 });
+
 function showApp(){
   loginScreen.classList.add('hidden');
   sidebar.classList.remove('hidden');
+  topbar.classList.remove('hidden');
   main.classList.remove('hidden');
   userName.textContent = user.name;
   setEmailVal.textContent = user.email || '—';
@@ -271,13 +322,14 @@ function showApp(){
 openSettings.addEventListener('click', () => {
   if (user) setEmailVal.textContent = user.email || '—';
   settingsModal.classList.add('open');
+  closeSidebar();
 });
 settingsClose.addEventListener('click', () => settingsModal.classList.remove('open'));
 
 ctxLang.value = projectCtx.lang || '';
 ctxStack.value = projectCtx.stack || '';
 ctxRules.value = projectCtx.rules || '';
-openCtx.addEventListener('click', () => ctxModal.classList.add('open'));
+openCtx.addEventListener('click', () => { ctxModal.classList.add('open'); closeSidebar(); });
 ctxCancel.addEventListener('click', () => ctxModal.classList.remove('open'));
 ctxSave.addEventListener('click', () => {
   projectCtx = { lang: ctxLang.value, stack: ctxStack.value, rules: ctxRules.value };
@@ -389,6 +441,7 @@ function renderHistory(){
       history = s.messages || [];
       chat.innerHTML = '';
       history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
+      closeSidebar();
     });
     const del = document.createElement('button');
     del.className = 'history-del';
@@ -421,6 +474,7 @@ clearBtn.addEventListener('click', () => {
   attachments = [];
   renderPreview();
   chat.innerHTML = '';
+  closeSidebar();
   input.focus();
 });
 
