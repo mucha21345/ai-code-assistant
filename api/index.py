@@ -241,6 +241,7 @@ let projectCtx = JSON.parse(localStorage.getItem('acc_ctx') || '{"lang":"","stac
 let sessions = JSON.parse(localStorage.getItem('acc_sessions') || '[]');
 let theme = localStorage.getItem('acc_theme') || 'dark';
 let attachments = [];
+let currentSessionSaved = false;
 
 function openSidebar(){
   sidebar.classList.add('open');
@@ -253,7 +254,7 @@ function closeSidebar(){
 menuBtn.addEventListener('click', openSidebar);
 sidebarBackdrop.addEventListener('click', closeSidebar);
 menuBtnRight.addEventListener('click', () => {
-  saveSession();
+  saveSession(true);
   history = [];
   localStorage.removeItem('acc_current_history');
   attachments = [];
@@ -302,6 +303,7 @@ window.handleGoogleLogin = async (response) => {
 };
 
 logoutBtn.addEventListener('click', () => {
+  saveSession(true);
   user = null;
   localStorage.removeItem('acc_user');
   loginScreen.classList.remove('hidden');
@@ -318,7 +320,6 @@ function showApp(){
   main.classList.remove('hidden');
   userName.textContent = user.name;
   setEmailVal.textContent = user.email || '—';
-  // Odtworz ostatni czat
   if (history.length){
     chat.innerHTML = '';
     history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
@@ -444,6 +445,7 @@ function renderHistory(){
     title.textContent = s.title || 'Chat';
     title.addEventListener('click', () => {
       history = s.messages || [];
+      currentSessionSaved = true;
       localStorage.setItem('acc_current_history', JSON.stringify(history));
       chat.innerHTML = '';
       history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
@@ -465,24 +467,38 @@ function renderHistory(){
 }
 renderHistory();
 
-function saveSession(){
+function saveSession(force){
   if (!history.length) return;
+  if (currentSessionSaved && !force) return;
   const title = (history[0]?.text || 'Chat').slice(0, 40);
-  sessions.push({ title, messages: history.slice(-8), ts: Date.now() });
+  const lastId = sessions.length ? sessions[sessions.length - 1].id : 0;
+  const existingIdx = sessions.findIndex(s => s.title === title && s.messages[0]?.text === history[0]?.text);
+  if (existingIdx >= 0 && !force){
+    sessions[existingIdx].messages = history.slice(-8);
+    sessions[existingIdx].ts = Date.now();
+  } else {
+    sessions.push({ id: lastId + 1, title, messages: history.slice(-8), ts: Date.now() });
+  }
   if (sessions.length > 15) sessions = sessions.slice(-15);
   localStorage.setItem('acc_sessions', JSON.stringify(sessions));
   renderHistory();
+  currentSessionSaved = true;
 }
 
 clearBtn.addEventListener('click', () => {
-  saveSession();
+  saveSession(true);
   history = [];
+  currentSessionSaved = false;
   localStorage.removeItem('acc_current_history');
   attachments = [];
   renderPreview();
   chat.innerHTML = '';
   closeSidebar();
   input.focus();
+});
+
+window.addEventListener('beforeunload', () => {
+  saveSession(false);
 });
 
 form.addEventListener('submit', async (e) => {
@@ -539,7 +555,6 @@ form.addEventListener('submit', async (e) => {
     history.push({ role: 'bot', text: full });
     if (history.length > 8) history = history.slice(-8);
     localStorage.setItem('acc_current_history', JSON.stringify(history));
-    saveSession();
   } catch (err) {
     bubble.classList.remove('typing');
     bubble.textContent = 'Error: ' + err.message;
