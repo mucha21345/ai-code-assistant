@@ -17,6 +17,7 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kodra</title>
+<script defer src="/_vercel/insights/script.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 html[data-theme="dark"]{--bg:#1a1a1a;--sidebar:#141414;--panel:#262626;--text:#e8e8e8;--muted:#8a8a8a;--accent:#0f766e;--accent-soft:#14b8a6;--border:#303030;--code-bg:#0d0d0d;}
@@ -37,7 +38,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .email-input{width:100%;padding:11px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.88rem;margin-bottom:10px;outline:none}
 .login-note{font-size:.7rem;color:var(--muted);margin-top:16px;line-height:1.45}
 
-/* MOBILE TOPBAR */
 .topbar{display:none;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--sidebar);border-bottom:1px solid var(--border)}
 .topbar h1{font-size:1rem;font-weight:700}
 .menu-btn{background:transparent;border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:.82rem}
@@ -94,7 +94,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .settings-row:last-child{border-bottom:none}
 .settings-row button{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:7px;cursor:pointer;font-size:.78rem}
 
-/* MOBILE */
 .sidebar-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40}
 @media (max-width:760px){
   body{flex-direction:column}
