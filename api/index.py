@@ -256,6 +256,7 @@ sidebarBackdrop.addEventListener('click', closeSidebar);
 menuBtnRight.addEventListener('click', () => {
   saveSession(true);
   history = [];
+  currentSessionSaved = false;
   localStorage.removeItem('acc_current_history');
   attachments = [];
   renderPreview();
@@ -379,6 +380,34 @@ function formatMarkdown(text){
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
   return html;
 }
+
+function copyText(text, btn){
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = 'Copied';
+      setTimeout(() => btn.textContent = 'Copy', 1400);
+    }).catch(() => fallbackCopy(text, btn));
+  } else {
+    fallbackCopy(text, btn);
+  }
+}
+function fallbackCopy(text, btn){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    btn.textContent = 'Copied';
+  } catch (e) {
+    btn.textContent = 'Error';
+  }
+  document.body.removeChild(ta);
+  setTimeout(() => btn.textContent = 'Copy', 1400);
+}
+
 function renderContent(el, text){
   const parts = text.split(/(```[\s\S]*?```)/g);
   el.innerHTML = '';
@@ -392,11 +421,7 @@ function renderContent(el, text){
       const copyBtn = document.createElement('button');
       copyBtn.className = 'code-btn';
       copyBtn.textContent = 'Copy';
-      copyBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(code);
-        copyBtn.textContent = 'Copied';
-        setTimeout(() => copyBtn.textContent = 'Copy', 1400);
-      });
+      copyBtn.addEventListener('click', () => copyText(code, copyBtn));
       actions.appendChild(copyBtn);
       const pre = document.createElement('pre');
       pre.textContent = code;
@@ -410,6 +435,7 @@ function renderContent(el, text){
     }
   }
 }
+
 function addRow(text, role, images){
   const row = document.createElement('div');
   row.className = 'msg-row ' + role;
@@ -471,13 +497,12 @@ function saveSession(force){
   if (!history.length) return;
   if (currentSessionSaved && !force) return;
   const title = (history[0]?.text || 'Chat').slice(0, 40);
-  const lastId = sessions.length ? sessions[sessions.length - 1].id : 0;
   const existingIdx = sessions.findIndex(s => s.title === title && s.messages[0]?.text === history[0]?.text);
   if (existingIdx >= 0 && !force){
     sessions[existingIdx].messages = history.slice(-8);
     sessions[existingIdx].ts = Date.now();
   } else {
-    sessions.push({ id: lastId + 1, title, messages: history.slice(-8), ts: Date.now() });
+    sessions.push({ title, messages: history.slice(-8), ts: Date.now() });
   }
   if (sessions.length > 15) sessions = sessions.slice(-15);
   localStorage.setItem('acc_sessions', JSON.stringify(sessions));
