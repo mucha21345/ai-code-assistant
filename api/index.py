@@ -236,7 +236,7 @@ const menuBtn = document.getElementById('menu-btn');
 const menuBtnRight = document.getElementById('menu-btn-right');
 
 let user = JSON.parse(localStorage.getItem('acc_user') || 'null');
-let history = [];
+let history = JSON.parse(localStorage.getItem('acc_current_history') || '[]');
 let projectCtx = JSON.parse(localStorage.getItem('acc_ctx') || '{"lang":"","stack":"","rules":""}');
 let sessions = JSON.parse(localStorage.getItem('acc_sessions') || '[]');
 let theme = localStorage.getItem('acc_theme') || 'dark';
@@ -255,6 +255,7 @@ sidebarBackdrop.addEventListener('click', closeSidebar);
 menuBtnRight.addEventListener('click', () => {
   saveSession();
   history = [];
+  localStorage.removeItem('acc_current_history');
   attachments = [];
   renderPreview();
   chat.innerHTML = '';
@@ -317,6 +318,11 @@ function showApp(){
   main.classList.remove('hidden');
   userName.textContent = user.name;
   setEmailVal.textContent = user.email || '—';
+  // Odtworz ostatni czat
+  if (history.length){
+    chat.innerHTML = '';
+    history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
+  }
 }
 openSettings.addEventListener('click', () => {
   if (user) setEmailVal.textContent = user.email || '—';
@@ -438,6 +444,7 @@ function renderHistory(){
     title.textContent = s.title || 'Chat';
     title.addEventListener('click', () => {
       history = s.messages || [];
+      localStorage.setItem('acc_current_history', JSON.stringify(history));
       chat.innerHTML = '';
       history.forEach(m => addRow(m.text, m.role === 'user' ? 'user' : 'bot', m.images));
       closeSidebar();
@@ -470,6 +477,7 @@ function saveSession(){
 clearBtn.addEventListener('click', () => {
   saveSession();
   history = [];
+  localStorage.removeItem('acc_current_history');
   attachments = [];
   renderPreview();
   chat.innerHTML = '';
@@ -530,6 +538,8 @@ form.addEventListener('submit', async (e) => {
     history.push({ role: 'user', text: msg, images: imgs });
     history.push({ role: 'bot', text: full });
     if (history.length > 8) history = history.slice(-8);
+    localStorage.setItem('acc_current_history', JSON.stringify(history));
+    saveSession();
   } catch (err) {
     bubble.classList.remove('typing');
     bubble.textContent = 'Error: ' + err.message;
@@ -594,7 +604,7 @@ async def chat(request: Request):
             system += f"\n\nKontekst projektu:\n{ctx_text}"
 
         messages = [{"role": "system", "content": system}]
-        for item in history[-6:]:
+        for item in history[-3:]:
             role = "user" if item.get("role") == "user" else "assistant"
             messages.append({"role": role, "content": item.get("text", "")})
 
@@ -615,6 +625,7 @@ async def chat(request: Request):
                     messages=messages,
                     stream=True,
                     temperature=0.7,
+                    max_tokens=800,
                 )
                 for chunk in completion:
                     delta = chunk.choices[0].delta.content
